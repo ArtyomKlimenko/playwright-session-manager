@@ -61,6 +61,21 @@ class RegistryTests(unittest.TestCase):
                 ],
             )
 
+    def test_rebind_retains_the_original_route_until_the_new_route_is_available(self) -> None:
+        with open_registry(self.path, initialize=True) as registry:
+            with self.assertRaises(RegistryError):
+                registry.rebind("persona-a", "route-b")
+            with self.assertRaises(RegistryError):
+                registry.rebind("persona-a", "missing")
+            self.assertEqual(registry.list_personas()[0], PersonaRecord("persona-a", "route-a"))
+
+            registry.add_route("route-c", "127.0.0.4")
+            registry.rebind("persona-a", "route-c")
+            registry.bind("persona-a", "route-c")
+            registry.add_persona("extra")
+            registry.bind("extra", "route-a")
+            self.assertEqual(registry.list_personas()[1], PersonaRecord("persona-a", "route-c"))
+
 
 class RouteTests(unittest.TestCase):
     def test_proxy_reports_peer_and_only_forwards_to_its_own_fixture(self) -> None:

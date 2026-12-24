@@ -106,6 +106,12 @@ class Registry:
                 raise RegistryError(f"Unknown persona: {name}")
 
     def bind(self, persona_name: str, route_name: str) -> None:
+        self._assign_route(persona_name, route_name, replace=False)
+
+    def rebind(self, persona_name: str, route_name: str) -> None:
+        self._assign_route(persona_name, route_name, replace=True)
+
+    def _assign_route(self, persona_name: str, route_name: str, *, replace: bool) -> None:
         with self._connection:
             # Lock writes before checking the binding, so a second CLI process
             # cannot claim the route between this read and the update.
@@ -118,9 +124,9 @@ class Registry:
             current_route = persona[0]
             if current_route == route_name:
                 return
-            if current_route is not None:
+            if current_route is not None and not replace:
                 raise RegistryError(
-                    f"Persona {persona_name!r} is already bound to {current_route!r}. Unbind it first."
+                    f"Persona {persona_name!r} is already bound to {current_route!r}. Use rebind to move it."
                 )
             if self._connection.execute(
                 "SELECT 1 FROM routes WHERE name = ?", (route_name,)

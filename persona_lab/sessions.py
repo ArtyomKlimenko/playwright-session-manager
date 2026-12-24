@@ -3,12 +3,14 @@
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from typing import cast
 
-from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, StorageState, sync_playwright
 
 from .lab import open_lab
 from .profiles import BrowserProfile, ProfileError
 from .registry import PersonaRecord, RouteRecord
+from .state import StateError, StateStore
 
 
 @dataclass(frozen=True)
@@ -29,7 +31,11 @@ SessionWorkflow = Callable[[Persona, Page], None]
 
 @contextmanager
 def open_session(
-    browser: Browser, persona: Persona, *, profile: BrowserProfile | None = None
+    browser: Browser,
+    persona: Persona,
+    *,
+    profile: BrowserProfile | None = None,
+    storage_state: StorageState | None = None,
 ) -> Iterator[BrowserContext]:
     profile_options = profile.context_options() if profile is not None else {}
     context = browser.new_context(
@@ -38,6 +44,7 @@ def open_session(
             # Chromium ordinarily goes directly to loopback addresses.
             "bypass": "<-loopback>",
         },
+        storage_state=storage_state,
         **profile_options,
     )
     try:
@@ -76,21 +83,38 @@ def run_sessions(
     headed: bool,
     workflow: SessionWorkflow | None = None,
     profiles: Mapping[str, BrowserProfile] | None = None,
+    state_store: StateStore | None = None,
+    fixture_port: int = 0,
 ) -> None:
     if profiles is not None:
         missing = [persona.name for persona, _ in assignments if persona.name not in profiles]
         if missing:
             raise ProfileError(f"Browser profile catalog is missing: {', '.join(missing)}")
+    if state_store is not None and not 1 <= fixture_port <= 65535:
+        raise StateError("Persistent sessions need a fixed fixture port between 1 and 65535")
     route_specs = [(route.name, route.source_ip) for _, route in assignments]
-    with open_lab(route_specs) as lab, sync_playwright() as playwright, ExitStack() as cleanup:
+
+    with ExitStack() as cleanup:
+        saved = {}
+        if state_store is not None:
+            names = [persona.name for persona, _ in assignments]
+            cleanup.enter_context(state_store.locked(names))
+            origin = f"http://127.0.0.1:{fixture_port}"
+            saved = {name: state_store.load(name, origin) for name in names}
+
+        lab = cleanup.enter_context(open_lab(route_specs, fixture_port=fixture_port))
+        playwright = cleanup.enter_context(sync_playwright())
         browser = playwright.chromium.launch(channel=channel, headless=not headed)
         cleanup.callback(browser.close)
         routes = {entry[0]: Route(*entry) for entry in lab.routes}
-        verified_sessions: list[tuple[Persona, Page]] = []
+        verified_sessions: list[tuple[Persona, Page, BrowserContext]] = []
         for persona_record, route_record in assignments:
             persona = Persona(persona_record.name, routes[route_record.name])
             browser_profile = profiles[persona.label] if profiles is not None else None
-            context = cleanup.enter_context(open_session(browser, persona, profile=browser_profile))
+            snapshot = cast(StorageState | None, saved.get(persona.label))
+            context = cleanup.enter_context(
+                open_session(browser, persona, profile=browser_profile, storage_state=snapshot)
+            )
             page = context.new_page()
             load_fixture(page, f"{lab.origin}/")
             ip = check_browser_route(persona, page)
@@ -102,11 +126,14 @@ def run_sessions(
                 }""",
                 persona.label,
             )
-            print(f"{persona.label}  {persona.route.label}  peer={ip}", flush=True)
-            verified_sessions.append((persona, page))
+            state = ""
+            if state_store is not None:
+                state = "  snapshot=restored" if snapshot is not None else "  snapshot=fresh"
+            print(f"{persona.label}  {persona.route.label}  peer={ip}{state}", flush=True)
+            verified_sessions.append((persona, page, context))
 
         if workflow is not None:
-            for persona, page in verified_sessions:
+            for persona, page, _ in verified_sessions:
                 try:
                     workflow(persona, page)
                 except Exception as exc:
@@ -118,3 +145,12 @@ def run_sessions(
                 input("Press Enter to close the browser sessions. ")
             except EOFError:
                 pass
+
+        if state_store is not None:
+            snapshots = [
+                (persona.label, context.storage_state(indexed_db=False, credentials=False, opfs=False))
+                for persona, _, context in verified_sessions
+            ]
+            for name, snapshot in snapshots:
+                state_store.save(name, lab.origin, dict(snapshot))
+                print(f"{name}  snapshot=saved", flush=True)

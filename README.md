@@ -14,6 +14,8 @@ The [owned dashboard example](examples/owned_dashboard/README.md) exposes a cust
 
 Use the [browser profiles guide](docs/browser-profiles.md) to generate reusable viewport, locale, time zone and color scheme settings for each test persona.
 
+The [session persistence walkthrough](docs/session-state.md) runs the same test personas in two separate browser processes. It shows cookies and `localStorage` surviving the restart, keeps the state local, and gives commands to inspect, clear and audit it.
+
 ## Run the demo
 
 The reference environment is Linux with Python 3.11 or later and IPv4 loopback.
@@ -64,7 +66,7 @@ python -m persona_lab persona bind persona-c route-c
 python -m persona_lab persona list
 ```
 
-A route has a unique name and loopback source IP. One route can belong to one persona, and a persona can hold one route. Unbind a persona explicitly before assigning it a different route or removing its route.
+A route has a unique name and loopback source IP. One route can belong to one persona, and a persona can hold one route. Use `persona rebind NAME ROUTE` to move a persona to a free route in one transaction. If the new route is busy or missing, the current assignment stays in place. Unbind a route before removing it.
 
 Run `python -m persona_lab persona check` to check all synthetic profiles, or add a persona name to check just one. The example checker reports `ready` for `persona-a`, `unavailable` for `persona-b`, and `unknown` for new personas. These fixture responses let you exercise different application states with one registry. Use `proxy check` to verify network reachability independently.
 
@@ -76,13 +78,26 @@ python -m persona_lab sessions run persona-a persona-c --channel chrome
 
 The session manager opens both personas in separate browser contexts in one Chromium instance. It reports the route and observed peer IP for each. The command above uses an installed Google Chrome. Omit `--channel chrome` to use Playwright's Chromium. Add `--headed` to inspect the windows and leave them open until you press Enter. Headed mode requires a desktop and a full browser. To use Playwright's full Chromium, install it with `python -m playwright install chromium`.
 
-The registry keeps the route assignments after the command exits. Each run creates fresh browser contexts and closes them on exit. Repeat the run to see the same route assignment and a new browser session. To remove the added persona and route, run these commands.
+The registry keeps the route assignments after the command exits. Each run creates fresh browser contexts and closes them on exit. Use `--persist` to restore data for those contexts from the previous successful run. To remove the added persona and route, run these commands.
 
 ```bash
 python -m persona_lab persona unbind persona-c
 python -m persona_lab persona remove persona-c
 python -m persona_lab proxy remove route-c
 ```
+
+### Restore state after Chromium closes
+
+From a freshly initialized registry, run this command twice.
+
+```bash
+python -m persona_lab sessions run persona-a persona-b --persist --fixture-port 8766 \
+  --channel chrome --workflow examples.persistent_session.workflow:run
+```
+
+The first run reports `state=created visits=1`. The next confirms the same test cookie and `localStorage` entry survived and reports `state=restored visits=2`. Use the same port for both runs. Snapshots are scoped to the fixture's exact origin and stored per persona beside the registry.
+
+Run `python -m persona_lab sessions status` for state metadata and `python -m persona_lab sessions history` for recent outcomes. See the [complete walkthrough](docs/session-state.md) for viewing or clearing snapshots and querying the API.
 
 ## Read inventory and health over HTTP
 
@@ -106,6 +121,8 @@ curl -sS http://127.0.0.1:8765/v1/health/personas/persona-b
 | `GET /healthz` | API readiness and access to the registry. |
 | `GET /v1/proxies` | Saved proxy inventory. |
 | `GET /v1/personas` | Saved personas and their route assignments. |
+| `GET /v1/sessions` or `GET /v1/sessions/{name}` | Registered personas, route assignments and saved-state metadata. |
+| `GET /v1/runs` | Up to 20 recent persistent runs with start time, duration, persona names and outcome. |
 | `GET /v1/health/proxies` or `GET /v1/health/proxies/{name}` | Reachability and socket peer IP for all routes or one route. |
 | `GET /v1/health/personas` or `GET /v1/health/personas/{name}` | Simulated profile health for all personas or one persona. |
 
@@ -167,6 +184,7 @@ flowchart LR
 | [`callbacks.py`](persona_lab/callbacks.py) | Loads checker and workflow functions selected by the local CLI operator. |
 | [`api.py`](persona_lab/api.py) | Serves the local read-only JSON endpoints. |
 | [`sessions.py`](persona_lab/sessions.py) | Creates an independent Playwright `BrowserContext` for each persona and applies its HTTP route. The context owns its cookies and page storage. [Playwright browser contexts](https://playwright.dev/python/docs/browser-contexts) |
+| [`state.py`](persona_lab/state.py), [`status.py`](persona_lab/status.py), [`runs.py`](persona_lab/runs.py) | Lock and save per-persona snapshots, read state metadata and record persistent-run outcomes. |
 | [`demo.py`](persona_lab/demo.py) | Writes sample colors under the same cookie and storage keys in two contexts, checks isolation after reload, and verifies that a fresh context retains the route assignment with empty browser storage. |
 
 Tabs on the same origin within one context share cookies and `localStorage`. The proxy opens a separate TCP connection to the fixture with the configured source address. That peer IP describes a loopback connection on your machine. On a staging deployment you control, measure public egress on a server you control as well. Two proxy endpoints can share an outbound IP behind the same NAT.
@@ -176,7 +194,7 @@ Tabs on the same origin within one context share cookies and `localStorage`. The
 | In an app you control | What to check |
 | --- | --- |
 | Two people use a dashboard at once | A preference change in one session leaves the other session's preferences intact. |
-| A worker opens a new test session | It starts with empty browser storage and uses its assigned network route. |
+| A worker opens a new test session | It uses its assigned route and starts with either empty storage or the persona's saved snapshot, according to the test. |
 | A route goes down on staging | Work assigned to that route reports a failure. A separate route can still reach the service. |
 
 For a larger test suite, keep route assignments in test configuration and give each job its own context. Limit how many contexts the worker opens at a time and close each one when its job ends, including on failure. Record the test role, route label, observed IP and outcome so a failed run can be reproduced without collecting browser state.

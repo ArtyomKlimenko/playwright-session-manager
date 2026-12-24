@@ -18,8 +18,10 @@ from .health import (
     synthetic_persona_check,
 )
 from .registry import PersonaRecord, RegistryError, RouteRecord, open_registry
+from .runs import RunJournal, RunJournalError, RunRecord
+from .status import SessionStatus, read_session_status
 
-Record = TypeVar("Record", bound=RouteRecord | PersonaRecord)
+Record = TypeVar("Record", bound=RouteRecord | PersonaRecord | SessionStatus)
 HealthRecord = PersonaHealth | ProxyHealth
 
 
@@ -53,8 +55,17 @@ class RegistryHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def _send_items(self, items: Iterable[RouteRecord | PersonaRecord | HealthRecord]) -> None:
+    def _send_items(self, items: Iterable[RouteRecord | PersonaRecord | HealthRecord | SessionStatus | RunRecord]) -> None:
         self._send_json(HTTPStatus.OK, {"items": [asdict(item) for item in items]})
+
+    def _select_records_or_404(self, records: list[Record], name: str | None) -> list[Record] | None:
+        if name is None:
+            return records
+        selected = [record for record in records if record.name == name]
+        if not selected:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown name: {name}"})
+            return None
+        return selected
 
     def _send_health(
         self,
@@ -62,12 +73,9 @@ class RegistryHandler(BaseHTTPRequestHandler):
         name: str | None,
         check: Callable[[Iterable[Record]], Iterable[HealthRecord]],
     ) -> None:
-        if name is not None:
-            records = [record for record in records if record.name == name]
-            if not records:
-                self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown name: {name}"})
-                return
-        self._send_items(check(records))
+        selected = self._select_records_or_404(records, name)
+        if selected is not None:
+            self._send_items(check(selected))
 
     def _get(self) -> None:
         path = self.path.partition("?")[0]
@@ -84,6 +92,13 @@ class RegistryHandler(BaseHTTPRequestHandler):
                 with open_registry(self.registry_path) as registry:
                     personas = registry.list_personas()
                 self._send_items(personas)
+            case ["", "v1", "sessions", *names] if len(names) <= 1:
+                sessions = read_session_status(self.registry_path)
+                selected = self._select_records_or_404(sessions, names[0] if names else None)
+                if selected is not None:
+                    self._send_items(selected)
+            case ["", "v1", "runs"]:
+                self._send_items(RunJournal(self.registry_path).list())
             case ["", "v1", "health", "proxies", *names] if len(names) <= 1:
                 with open_registry(self.registry_path) as registry:
                     routes = registry.list_routes()
@@ -107,6 +122,8 @@ class RegistryHandler(BaseHTTPRequestHandler):
             self._get()
         except RegistryError:
             self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Registry unavailable"})
+        except RunJournalError:
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Run journal unavailable"})
         except PersonaCheckError:
             self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "Persona check failed"})
 

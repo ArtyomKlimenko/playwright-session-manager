@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from errno import EADDRINUSE
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,8 +98,8 @@ def proxy_handler(fixture_port: int, source_ip: str) -> type[LabHandler]:
 
 
 @contextmanager
-def serve(handler: type[LabHandler]) -> Iterator[int]:
-    with ThreadingHTTPServer((LOOPBACK, 0), handler) as server:
+def serve(handler: type[LabHandler], port: int = 0) -> Iterator[int]:
+    with ThreadingHTTPServer((LOOPBACK, port), handler) as server:
         thread = Thread(
             target=server.serve_forever,
             kwargs={"poll_interval": 0.1},
@@ -113,8 +114,12 @@ def serve(handler: type[LabHandler]) -> Iterator[int]:
 
 
 @contextmanager
-def open_lab(route_specs: Iterable[tuple[str, str]] = DEFAULT_ROUTES) -> Iterator[Lab]:
+def open_lab(
+    route_specs: Iterable[tuple[str, str]] = DEFAULT_ROUTES, *, fixture_port: int = 0
+) -> Iterator[Lab]:
     """Start the fixture and assign each route its own loopback source address."""
+    if type(fixture_port) is not int or not 0 <= fixture_port <= 65535:
+        raise ValueError("Fixture port must be an integer from 0 to 65535")
     specs = tuple((label, validate_source_ip(source_ip)) for label, source_ip in route_specs)
     if len({label for label, _ in specs}) != len(specs):
         raise ValueError("Route names must be distinct")
@@ -122,7 +127,12 @@ def open_lab(route_specs: Iterable[tuple[str, str]] = DEFAULT_ROUTES) -> Iterato
         raise ValueError("Each route must have a distinct source IP")
 
     with ExitStack() as stack:
-        fixture_port = stack.enter_context(serve(FixtureHandler))
+        try:
+            fixture_port = stack.enter_context(serve(FixtureHandler, fixture_port))
+        except OSError as exc:
+            if fixture_port and exc.errno == EADDRINUSE:
+                raise ValueError(f"Fixture port {fixture_port} is already in use on {LOOPBACK}") from exc
+            raise
         routes = []
         for label, source_ip in specs:
             proxy_port = stack.enter_context(serve(proxy_handler(fixture_port, source_ip)))

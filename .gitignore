@@ -2,6 +2,7 @@
 .persona-lab/
 *.sqlite3
 *.sqlite3-*
+*.sessions/
 __pycache__/
 *.py[cod]
 .env
