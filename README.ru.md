@@ -1,4 +1,4 @@
-# Лаборатория браузерных сессий и маршрутизации
+# Playwright Session Manager
 
 [English version](README.md)
 
@@ -21,8 +21,8 @@
 Лаборатория рассчитана на Linux, Python 3.11 или новее и локальную сеть IPv4 loopback.
 
 ```bash
-git clone https://github.com/ArtyomKlimenko/multi_curl_persona_core.git
-cd multi_curl_persona_core
+git clone https://github.com/ArtyomKlimenko/playwright-session-manager.git
+cd playwright-session-manager
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt

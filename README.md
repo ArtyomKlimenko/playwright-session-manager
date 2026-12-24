@@ -1,4 +1,4 @@
-# Browser Session and Routing Lab
+# Playwright Session Manager
 
 [Русская версия](README.ru.md)
 
@@ -21,8 +21,8 @@ The [session persistence walkthrough](docs/session-state.md) runs the same test 
 The reference environment is Linux with Python 3.11 or later and IPv4 loopback.
 
 ```bash
-git clone https://github.com/ArtyomKlimenko/multi_curl_persona_core.git
-cd multi_curl_persona_core
+git clone https://github.com/ArtyomKlimenko/playwright-session-manager.git
+cd playwright-session-manager
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
