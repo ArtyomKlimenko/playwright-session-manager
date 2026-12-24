@@ -30,7 +30,7 @@ class PersonaRecord:
     route_name: str | None
 
 
-def _validate_name(name: str) -> None:
+def validate_name(name: str) -> None:
     if len(name) > 40 or NAME_PATTERN.fullmatch(name) is None:
         raise RegistryError(
             "Names must start with a lowercase letter and use up to 40 "
@@ -57,7 +57,7 @@ class Registry:
         return [RouteRecord(*row) for row in rows]
 
     def add_route(self, name: str, source_ip: str) -> None:
-        _validate_name(name)
+        validate_name(name)
         source_ip = _validate_source_ip(source_ip)
         try:
             with self._connection:
@@ -92,7 +92,7 @@ class Registry:
         ]
 
     def add_persona(self, name: str) -> None:
-        _validate_name(name)
+        validate_name(name)
         try:
             with self._connection:
                 self._connection.execute("INSERT INTO personas (name) VALUES (?)", (name,))

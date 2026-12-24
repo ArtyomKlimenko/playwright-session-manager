@@ -11,6 +11,7 @@ Read the [English README](README.md) or [Russian README](README.ru.md) to start 
 | `persona_lab/cli.py`, `persona_lab/registry.py` | Commands and SQLite inventory. Route names and source addresses are unique, and route assignments are one to one. |
 | `persona_lab/lab.py`, `persona_lab/probes.py` | Local test app, loopback-only relays, and verification of the TCP peer address seen by the app. |
 | `persona_lab/sessions.py`, `persona_lab/demo.py` | Fresh Playwright contexts on assigned routes and a repeatable browser isolation check. |
+| `persona_lab/profiles.py` | Validates named JSON profiles for the viewport, locale, time zone and color scheme. See the [browser profiles guide](docs/browser-profiles.md). |
 | `persona_lab/health.py`, `persona_lab/api.py` | Shared status checks and a read-only JSON API bound to loopback. |
 | `examples/owned_dashboard/` | A runnable profile checker and browser workflow backed by synthetic dashboard data. |
 

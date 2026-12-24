@@ -12,6 +12,8 @@ Give your coding agent this repository and a filled [task template](docs/agent-t
 
 The [owned dashboard example](examples/owned_dashboard/README.md) exposes a custom persona check through the CLI and HTTP API and runs a browser workflow through the CLI. Its example roles and expected results make a baseline for a new integration.
 
+Use the [browser profiles guide](docs/browser-profiles.md) to generate reusable viewport, locale, time zone and color scheme settings for each test persona.
+
 ## Run the demo
 
 The reference environment is Linux with Python 3.11 or later and IPv4 loopback.

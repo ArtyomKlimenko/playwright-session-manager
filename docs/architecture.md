@@ -26,6 +26,7 @@ flowchart LR
 | [Registry](../persona_lab/registry.py) | Persists `PersonaRecord(name, route_name)` and `RouteRecord(name, source_ip)` in `.persona-lab/registry.sqlite3` by default. Names are unique within each table, source IPs are unique, and assignments are one-to-one. |
 | [Lab](../persona_lab/lab.py) | Starts one fixture and a proxy per selected route on ports assigned by the OS. Each proxy forwards the fixture's `/` and `/whoami` paths and binds its upstream TCP connection to the configured source IP. |
 | [Browser session runner](../persona_lab/sessions.py) | Converts a registered route to a runtime `Route(label, proxy_url, expected_peer_ip)`. Uses one Chromium instance with a fresh Playwright context and per-context proxy for each selected persona. |
+| [Browser profiles](browser-profiles.md) | Generate and load a separate JSON catalog keyed by persona name. A run can apply viewport, locale, time zone and color scheme to each new context before opening the fixture. The catalog is independent of route assignments and browser storage. |
 | [Health checks](../persona_lab/health.py) and [route probe](../persona_lab/probes.py) | Check profile state and network reachability independently. The route probe compares the fixture's socket peer IP with the configured source IP. |
 | [CLI](../persona_lab/cli.py) and [HTTP API](../persona_lab/api.py) | The CLI changes assignments and runs sessions. Both entry points call the health layer. The read-only API binds to `127.0.0.1`. |
 

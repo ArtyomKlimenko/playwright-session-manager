@@ -7,6 +7,7 @@ from typing import TypeVar, cast
 
 from .callbacks import load_callback
 from .health import PersonaChecker, check_personas, check_proxies, synthetic_persona_check
+from .profiles import COLOR_SCHEMES, PROFILE_PRESETS, generate_profiles, load_profiles, serialize_profiles
 from .registry import PersonaRecord, Registry, RegistryError, RouteRecord, open_registry
 
 Record = TypeVar("Record", PersonaRecord, RouteRecord)
@@ -60,11 +61,21 @@ def make_parser() -> ArgumentParser:
     bind.add_argument("route")
     persona_actions.add_parser("unbind", help="Release a persona's route.").add_argument("name")
 
+    profiles = commands.add_parser("profile", help="Generate reusable browser test settings.")
+    profile_actions = profiles.add_subparsers(dest="action", required=True)
+    generate = profile_actions.add_parser("generate", help="Write a named browser profile catalog to stdout.")
+    generate.add_argument("names", nargs="+", metavar="PERSONA")
+    generate.add_argument("--preset", choices=PROFILE_PRESETS, default="desktop")
+    generate.add_argument("--locale", default="en-US", help="Browser locale (default: en-US).")
+    generate.add_argument("--timezone", default="UTC", help="IANA timezone (default: UTC).")
+    generate.add_argument("--color-scheme", choices=COLOR_SCHEMES, default="light")
+
     sessions = commands.add_parser("sessions", help="Open browser sessions from the registry.")
     session_actions = sessions.add_subparsers(dest="action", required=True)
     run = session_actions.add_parser("run", help="Open separate contexts and verify their routes.")
     run.add_argument("names", nargs="+", metavar="PERSONA")
     add_browser_channel(run, SUPPRESS)
+    run.add_argument("--profiles", type=Path, help="Use a JSON browser profile catalog for this run.")
     run.add_argument("--headed", action="store_true", help="Keep the browser open until Enter.")
     run.add_argument(
         "--workflow", metavar="MODULE:FUNCTION",
@@ -159,6 +170,16 @@ def dispatch(options: Namespace) -> int:
 
         run_demo(options.channel)
         return 0
+    if options.command == "profile":
+        profiles = generate_profiles(
+            options.names,
+            preset=options.preset,
+            locale=options.locale,
+            timezone_id=options.timezone,
+            color_scheme=options.color_scheme,
+        )
+        sys.stdout.write(serialize_profiles(profiles))
+        return 0
     if options.command == "api":
         from .api import serve_api
 
@@ -181,7 +202,14 @@ def dispatch(options: Namespace) -> int:
         cast(SessionWorkflow, load_callback(options.workflow))
         if options.workflow is not None else None
     )
-    run_sessions(assignments, channel=options.channel, headed=options.headed, workflow=workflow)
+    profiles = load_profiles(options.profiles) if options.profiles is not None else None
+    run_sessions(
+        assignments,
+        channel=options.channel,
+        headed=options.headed,
+        workflow=workflow,
+        profiles=profiles,
+    )
     return 0
 
 
