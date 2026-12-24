@@ -1,16 +1,18 @@
-"""An HTTP fixture and two restricted proxy routes on the loopback interface."""
+"""An HTTP fixture and restricted proxy routes on the loopback interface."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv4Address
 from threading import Thread
 
 LOOPBACK = "127.0.0.1"
 TIMEOUT_SECONDS = 3
+DEFAULT_ROUTES = (("route-a", "127.0.0.2"), ("route-b", "127.0.0.3"))
 HOME_PAGE = b"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -26,6 +28,13 @@ HOME_PAGE = b"""<!doctype html>
 class Lab:
     origin: str
     routes: tuple[tuple[str, str, str], ...]
+
+
+def validate_source_ip(source_ip: str) -> str:
+    address = IPv4Address(source_ip)
+    if not address.is_loopback or str(address) in {"127.0.0.0", LOOPBACK, "127.255.255.255"}:
+        raise ValueError(f"{address} is outside the usable loopback route addresses")
+    return str(address)
 
 
 class LabHandler(BaseHTTPRequestHandler):
@@ -104,12 +113,18 @@ def serve(handler: type[LabHandler]) -> Iterator[int]:
 
 
 @contextmanager
-def open_lab() -> Iterator[Lab]:
+def open_lab(route_specs: Iterable[tuple[str, str]] = DEFAULT_ROUTES) -> Iterator[Lab]:
     """Start the fixture and assign each route its own loopback source address."""
+    specs = tuple((label, validate_source_ip(source_ip)) for label, source_ip in route_specs)
+    if len({label for label, _ in specs}) != len(specs):
+        raise ValueError("Route names must be distinct")
+    if len({source_ip for _, source_ip in specs}) != len(specs):
+        raise ValueError("Each route must have a distinct source IP")
+
     with ExitStack() as stack:
         fixture_port = stack.enter_context(serve(FixtureHandler))
         routes = []
-        for label, source_ip in (("route-a", "127.0.0.2"), ("route-b", "127.0.0.3")):
+        for label, source_ip in specs:
             proxy_port = stack.enter_context(serve(proxy_handler(fixture_port, source_ip)))
             routes.append((label, f"http://{LOOPBACK}:{proxy_port}", source_ip))
         yield Lab(f"http://{LOOPBACK}:{fixture_port}", tuple(routes))

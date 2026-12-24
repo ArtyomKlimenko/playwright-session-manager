@@ -1,10 +1,13 @@
 """Bind a test persona to a fresh browser context and a fixed lab route."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Iterator, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 
-from playwright.sync_api import Browser, BrowserContext
+from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
+
+from .lab import open_lab
+from .registry import PersonaRecord, RouteRecord
 
 
 @dataclass(frozen=True)
@@ -33,3 +36,60 @@ def open_session(browser: Browser, persona: Persona) -> Iterator[BrowserContext]
         yield context
     finally:
         context.close()
+
+
+def load_fixture(page: Page, destination: str | None = None) -> None:
+    response = page.reload() if destination is None else page.goto(destination)
+    if response is None or not response.ok:
+        status = response.status if response is not None else "no response"
+        raise RuntimeError(f"Could not load the lab page ({status})")
+
+
+def check_browser_route(persona: Persona, page: Page) -> str:
+    observed_ip = page.evaluate(
+        """async () => {
+            const response = await fetch('/whoami');
+            if (!response.ok) throw new Error(`Route check returned ${response.status}`);
+            return (await response.json()).peer_ip;
+        }"""
+    )
+    if observed_ip != persona.route.expected_peer_ip:
+        raise RuntimeError(
+            f"{persona.label}: expected peer {persona.route.expected_peer_ip}, "
+            f"observed {observed_ip}"
+        )
+    return observed_ip
+
+
+def run_sessions(
+    assignments: Sequence[tuple[PersonaRecord, RouteRecord]],
+    *,
+    channel: str | None,
+    headed: bool,
+) -> None:
+    route_specs = [(route.name, route.source_ip) for _, route in assignments]
+    with open_lab(route_specs) as lab, sync_playwright() as playwright, ExitStack() as cleanup:
+        browser = playwright.chromium.launch(channel=channel, headless=not headed)
+        cleanup.callback(browser.close)
+        routes = {entry[0]: Route(*entry) for entry in lab.routes}
+        for profile, record in assignments:
+            persona = Persona(profile.name, routes[record.name])
+            context = cleanup.enter_context(open_session(browser, persona))
+            page = context.new_page()
+            load_fixture(page, f"{lab.origin}/")
+            ip = check_browser_route(persona, page)
+            page.evaluate(
+                """name => {
+                    document.title = `Browser Session Lab · ${name}`;
+                    document.querySelector('h1').textContent = document.title;
+                    localStorage.setItem('lab_persona', name);
+                }""",
+                persona.label,
+            )
+            print(f"{persona.label}  {persona.route.label}  peer={ip}", flush=True)
+
+        if headed:
+            try:
+                input("Press Enter to close the browser sessions. ")
+            except EOFError:
+                pass

@@ -1,4 +1,7 @@
 .venv/
+.persona-lab/
+*.sqlite3
+*.sqlite3-*
 __pycache__/
 *.py[cod]
 .env
