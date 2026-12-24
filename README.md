@@ -6,6 +6,12 @@ A local Playwright lab for managing isolated browser sessions and their HTTP rou
 
 Use the pattern to test your own web app from two roles at once, reproduce state leaks between sessions, or verify that requests from test workers use the intended route. A *persona* here is a named test role with an optional route assignment. The built-in app and proxies use IPv4 loopback, and all browser state in the demo is synthetic.
 
+## Build your application on this core
+
+Give your coding agent this repository and a filled [task template](docs/agent-task.md). [AGENTS.md](AGENTS.md) gives it the verification commands and starting files. The [architecture guide](docs/architecture.md) covers the stored data, request flow and the points where an application supplies its own behavior.
+
+The [owned dashboard example](examples/owned_dashboard/README.md) exposes a custom persona check through the CLI and HTTP API and runs a browser workflow through the CLI. Its example roles and expected results make a baseline for a new integration.
+
 ## Run the demo
 
 The reference environment is Linux with Python 3.11 or later and IPv4 loopback.
@@ -118,6 +124,15 @@ result = check_personas([profile], checker=lambda persona: "ready")
 assert result[0].status == "ready"
 ```
 
+The CLI and API can share an application checker by name. Specify the Python callback before the command.
+
+```bash
+python -m persona_lab --checker examples.owned_dashboard.checker:check persona check
+python -m persona_lab --checker examples.owned_dashboard.checker:check api serve
+```
+
+A custom checker that raises or returns an invalid status causes the CLI to exit unsuccessfully and the API check to return HTTP 500. A completed check can report `unavailable` as a normal result. To run application-specific browser steps, pass `--workflow` to `sessions run`. The workflow runs only after every selected context has passed its route check.
+
 ## Architecture
 
 ```mermaid
@@ -147,6 +162,7 @@ flowchart LR
 | [`lab.py`](persona_lab/lab.py) | Starts the fixture and selected local proxies on OS-assigned ports. Each proxy serves `GET /` and `GET /whoami` for the fixture and binds its outgoing TCP connection to the configured source IP. The fixture reads the peer address directly from the socket. |
 | [`probes.py`](persona_lab/probes.py) | Sends a request through a specific local proxy and verifies the returned peer address against the route definition. |
 | [`health.py`](persona_lab/health.py) | Shares health checks between the CLI and API. The `PersonaChecker` callable allows the synthetic profile checker to be swapped in a test. |
+| [`callbacks.py`](persona_lab/callbacks.py) | Loads checker and workflow functions selected by the local CLI operator. |
 | [`api.py`](persona_lab/api.py) | Serves the local read-only JSON endpoints. |
 | [`sessions.py`](persona_lab/sessions.py) | Creates an independent Playwright `BrowserContext` for each persona and applies its HTTP route. The context owns its cookies and page storage. [Playwright browser contexts](https://playwright.dev/python/docs/browser-contexts) |
 | [`demo.py`](persona_lab/demo.py) | Writes sample colors under the same cookie and storage keys in two contexts, checks isolation after reload, and verifies that a fresh context retains the route assignment with empty browser storage. |

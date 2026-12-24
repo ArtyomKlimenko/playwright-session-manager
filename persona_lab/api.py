@@ -8,7 +8,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TypeVar
 
-from .health import PersonaHealth, ProxyHealth, check_personas, check_proxies
+from .health import (
+    PersonaCheckError,
+    PersonaChecker,
+    PersonaHealth,
+    ProxyHealth,
+    check_personas,
+    check_proxies,
+    synthetic_persona_check,
+)
 from .registry import PersonaRecord, RegistryError, RouteRecord, open_registry
 
 Record = TypeVar("Record", bound=RouteRecord | PersonaRecord)
@@ -17,6 +25,7 @@ HealthRecord = PersonaHealth | ProxyHealth
 
 class RegistryHandler(BaseHTTPRequestHandler):
     registry_path: Path
+    persona_checker: PersonaChecker
     timeout = 5
 
     def log_message(self, format: str, *args: object) -> None:
@@ -82,7 +91,11 @@ class RegistryHandler(BaseHTTPRequestHandler):
             case ["", "v1", "health", "personas", *names] if len(names) <= 1:
                 with open_registry(self.registry_path) as registry:
                     personas = registry.list_personas()
-                self._send_health(personas, names[0] if names else None, check_personas)
+                self._send_health(
+                    personas,
+                    names[0] if names else None,
+                    lambda records: check_personas(records, self.persona_checker),
+                )
             case _:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown endpoint"})
 
@@ -94,6 +107,8 @@ class RegistryHandler(BaseHTTPRequestHandler):
             self._get()
         except RegistryError:
             self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Registry unavailable"})
+        except PersonaCheckError:
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "Persona check failed"})
 
     do_HEAD = do_GET
 
@@ -113,7 +128,12 @@ class RegistryHandler(BaseHTTPRequestHandler):
     do_OPTIONS = do_POST
 
 
-def serve_api(path: Path, port: int) -> None:
+def serve_api(
+    path: Path,
+    port: int,
+    *,
+    checker: PersonaChecker = synthetic_persona_check,
+) -> None:
     """Serve registry snapshots on IPv4 loopback until interrupted."""
     if not 0 <= port <= 65535:
         raise ValueError("API port must be between 0 and 65535")
@@ -122,6 +142,7 @@ def serve_api(path: Path, port: int) -> None:
 
     class Handler(RegistryHandler):
         registry_path = path
+        persona_checker = staticmethod(checker)
 
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         print(f"Listening at http://127.0.0.1:{server.server_port}", flush=True)

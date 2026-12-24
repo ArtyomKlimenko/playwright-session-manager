@@ -19,6 +19,10 @@ SYNTHETIC_PERSONA_STATUSES: dict[str, PersonaStatus] = {
 }
 
 
+class PersonaCheckError(RuntimeError):
+    """The configured checker failed to produce a valid health status."""
+
+
 @dataclass(frozen=True)
 class ProxyHealth:
     name: str
@@ -63,7 +67,13 @@ def check_personas(
     checker: PersonaChecker = synthetic_persona_check,
 ) -> list[PersonaHealth]:
     """Attach a checker result to each persona's registry record."""
-    return [
-        PersonaHealth(persona.name, persona.route_name, checker(persona))
-        for persona in personas
-    ]
+    results = []
+    for persona in personas:
+        try:
+            status = checker(persona)
+        except Exception as exc:
+            raise PersonaCheckError(f"Persona checker failed for {persona.name}") from exc
+        if status not in ("ready", "unavailable", "unknown"):
+            raise PersonaCheckError(f"Persona checker returned an invalid status for {persona.name}")
+        results.append(PersonaHealth(persona.name, persona.route_name, status))
+    return results

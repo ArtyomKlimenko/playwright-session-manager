@@ -1,6 +1,6 @@
 """Bind a test persona to a fresh browser context and a fixed lab route."""
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 
@@ -21,6 +21,9 @@ class Route:
 class Persona:
     label: str
     route: Route
+
+
+SessionWorkflow = Callable[[Persona, Page], None]
 
 
 @contextmanager
@@ -66,12 +69,14 @@ def run_sessions(
     *,
     channel: str | None,
     headed: bool,
+    workflow: SessionWorkflow | None = None,
 ) -> None:
     route_specs = [(route.name, route.source_ip) for _, route in assignments]
     with open_lab(route_specs) as lab, sync_playwright() as playwright, ExitStack() as cleanup:
         browser = playwright.chromium.launch(channel=channel, headless=not headed)
         cleanup.callback(browser.close)
         routes = {entry[0]: Route(*entry) for entry in lab.routes}
+        verified_sessions: list[tuple[Persona, Page]] = []
         for profile, record in assignments:
             persona = Persona(profile.name, routes[record.name])
             context = cleanup.enter_context(open_session(browser, persona))
@@ -87,6 +92,15 @@ def run_sessions(
                 persona.label,
             )
             print(f"{persona.label}  {persona.route.label}  peer={ip}", flush=True)
+            verified_sessions.append((persona, page))
+
+        if workflow is not None:
+            for persona, page in verified_sessions:
+                try:
+                    workflow(persona, page)
+                except Exception as exc:
+                    raise RuntimeError(f"Browser workflow failed for {persona.label}") from exc
+                print(f"{persona.label}  workflow=passed", flush=True)
 
         if headed:
             try:

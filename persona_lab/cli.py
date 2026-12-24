@@ -3,9 +3,10 @@
 import sys
 from argparse import SUPPRESS, ArgumentParser, Namespace
 from pathlib import Path
-from typing import TypeVar
+from typing import TypeVar, cast
 
-from .health import check_personas, check_proxies
+from .callbacks import load_callback
+from .health import PersonaChecker, check_personas, check_proxies, synthetic_persona_check
 from .registry import PersonaRecord, Registry, RegistryError, RouteRecord, open_registry
 
 Record = TypeVar("Record", PersonaRecord, RouteRecord)
@@ -26,6 +27,10 @@ def make_parser() -> ArgumentParser:
         "--db", type=Path, default=Path(".persona-lab/registry.sqlite3"),
         help="SQLite registry path (default: .persona-lab/registry.sqlite3).",
     )
+    parser.add_argument(
+        "--checker", metavar="MODULE:FUNCTION",
+        help="Use an application checker for persona check and api serve.",
+    )
     add_browser_channel(parser)
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("init", help="Create a registry with two example bindings.")
@@ -45,7 +50,7 @@ def make_parser() -> ArgumentParser:
     personas = commands.add_parser("persona", help="Manage personas and route assignments.")
     persona_actions = personas.add_subparsers(dest="action", required=True)
     persona_actions.add_parser("list", help="List personas and assigned routes.")
-    persona_actions.add_parser("check", help="Run the synthetic persona check.").add_argument(
+    persona_actions.add_parser("check", help="Run the configured persona check.").add_argument(
         "name", nargs="?", help="Limit the check to one persona."
     )
     persona_actions.add_parser("add", help="Register a synthetic persona.").add_argument("name")
@@ -61,6 +66,10 @@ def make_parser() -> ArgumentParser:
     run.add_argument("names", nargs="+", metavar="PERSONA")
     add_browser_channel(run, SUPPRESS)
     run.add_argument("--headed", action="store_true", help="Keep the browser open until Enter.")
+    run.add_argument(
+        "--workflow", metavar="MODULE:FUNCTION",
+        help="Run an application workflow in each verified context.",
+    )
 
     api = commands.add_parser("api", help="Serve registry and health data over local HTTP.")
     api_actions = api.add_subparsers(dest="action", required=True)
@@ -76,6 +85,12 @@ def select_records(records: list[Record], name: str | None) -> list[Record]:
     if not selected:
         raise RegistryError(f"Unknown name: {name}")
     return selected
+
+
+def select_checker(reference: str | None) -> PersonaChecker:
+    if reference is None:
+        return synthetic_persona_check
+    return cast(PersonaChecker, load_callback(reference))
 
 
 def proxy_command(registry: Registry, options: Namespace) -> int:
@@ -117,8 +132,9 @@ def persona_command(registry: Registry, options: Namespace) -> int:
             print(f"{persona.name}  route={persona.route_name or '-'}")
     elif options.action == "check":
         personas = select_records(registry.list_personas(), options.name)
-        for check in check_personas(personas):
-            print(f"{check.name}  {check.status}  route={check.route_name or '-'}  source=synthetic")
+        source = options.checker or "synthetic"
+        for check in check_personas(personas, select_checker(options.checker)):
+            print(f"{check.name}  {check.status}  route={check.route_name or '-'}  source={source}")
     return 0
 
 
@@ -146,7 +162,7 @@ def dispatch(options: Namespace) -> int:
     if options.command == "api":
         from .api import serve_api
 
-        serve_api(options.db, options.port)
+        serve_api(options.db, options.port, checker=select_checker(options.checker))
         return 0
 
     with open_registry(options.db, initialize=options.command == "init") as registry:
@@ -159,9 +175,13 @@ def dispatch(options: Namespace) -> int:
             return persona_command(registry, options)
         assignments = resolve_assignments(registry, options.names)
 
-    from .sessions import run_sessions
+    from .sessions import SessionWorkflow, run_sessions
 
-    run_sessions(assignments, channel=options.channel, headed=options.headed)
+    workflow = (
+        cast(SessionWorkflow, load_callback(options.workflow))
+        if options.workflow is not None else None
+    )
+    run_sessions(assignments, channel=options.channel, headed=options.headed, workflow=workflow)
     return 0
 
 

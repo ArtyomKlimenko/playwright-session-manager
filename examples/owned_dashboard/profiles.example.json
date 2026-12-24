@@ -1,0 +1,17 @@
+{
+  "persona-a": {
+    "role": "viewer",
+    "active": true,
+    "permissions": ["stream:read"]
+  },
+  "persona-b": {
+    "role": "moderator",
+    "active": true,
+    "permissions": ["dashboard:read"]
+  },
+  "persona-suspended": {
+    "role": "owner",
+    "active": false,
+    "permissions": ["dashboard:read"]
+  }
+}

@@ -1,8 +1,16 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 
-from persona_lab.health import PersonaHealth, check_personas, check_proxies
+from persona_lab.callbacks import load_callback
+from persona_lab.health import (
+    PersonaCheckError,
+    PersonaChecker,
+    PersonaHealth,
+    check_personas,
+    check_proxies,
+)
 from persona_lab.lab import open_lab
 from persona_lab.probes import ProbeError, probe_route
 from persona_lab.registry import PersonaRecord, RegistryError, RouteRecord, open_registry
@@ -105,3 +113,26 @@ class PersonaHealthTests(unittest.TestCase):
             check_personas(personas[:1], checker=lambda _: "unknown"),
             [PersonaHealth("persona-a", None, "unknown")],
         )
+
+    def test_application_checker_has_its_own_policy(self) -> None:
+        checker = cast(PersonaChecker, load_callback("examples.owned_dashboard.checker:check"))
+        personas = [
+            PersonaRecord("persona-a", "route-a"),
+            PersonaRecord("persona-b", "route-b"),
+            PersonaRecord("persona-suspended", None),
+            PersonaRecord("missing", None),
+        ]
+        self.assertEqual(
+            [result.status for result in check_personas(personas, checker)],
+            ["unavailable", "ready", "unavailable", "unknown"],
+        )
+
+    def test_invalid_callback_and_status_fail_explicitly(self) -> None:
+        with self.assertRaisesRegex(ValueError, "package.module:function"):
+            load_callback("examples/owned_dashboard/checker.py")
+        with self.assertRaisesRegex(ValueError, "synchronous callable"):
+            load_callback("examples.owned_dashboard.checker:FIXTURE_PATH")
+
+        invalid_checker = cast(PersonaChecker, lambda _: "unexpected")
+        with self.assertRaisesRegex(PersonaCheckError, "invalid status"):
+            check_personas([PersonaRecord("persona-a", None)], invalid_checker)
