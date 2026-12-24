@@ -1,5 +1,6 @@
 """Run the browser checks against the local fixture."""
 
+from argparse import ArgumentParser
 from contextlib import ExitStack
 
 from playwright.sync_api import Page, sync_playwright
@@ -49,8 +50,16 @@ def check_route(persona: Persona, page: Page) -> str:
 
 
 def main() -> None:
+    parser = ArgumentParser(description="Verify two browser sessions and local routes.")
+    parser.add_argument(
+        "--channel",
+        choices=("chrome",),
+        help="Use an installed Google Chrome instead of Playwright's Chromium.",
+    )
+    options = parser.parse_args()
+
     with open_lab() as lab, sync_playwright() as playwright, ExitStack() as cleanup:
-        browser = playwright.chromium.launch()
+        browser = playwright.chromium.launch(channel=options.channel)
         cleanup.callback(browser.close)
         route_a, route_b = (Route(*entry) for entry in lab.routes)
         persona_a = Persona("persona-a", route_a)

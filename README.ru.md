@@ -20,6 +20,8 @@ python -m playwright install --only-shell chromium
 python -m persona_lab
 ```
 
+Если Google Chrome уже установлен, после установки зависимостей Python можно сразу запустить `python -m persona_lab --channel chrome`.
+
 Если `python3 -m venv` на Debian или Ubuntu сообщает, что `ensurepip` недоступен, установите пакет `python3-venv` для системного Python и повторите команду. Если Chromium сообщает об отсутствующих системных библиотеках, на поддерживаемом дистрибутиве Linux запустите `python -m playwright install --with-deps --only-shell chromium`. [Установка браузеров Playwright](https://playwright.dev/python/docs/browsers#install-system-dependencies)
 
 Команда завершится успешно, если пройдут все три проверки. При несовпадении IP-адреса или значения в хранилище команда вернёт ненулевой код.

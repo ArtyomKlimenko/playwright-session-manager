@@ -20,6 +20,8 @@ python -m playwright install --only-shell chromium
 python -m persona_lab
 ```
 
+If Google Chrome is already installed, you can skip the browser download and run `python -m persona_lab --channel chrome` after installing the Python requirements.
+
 If `python3 -m venv` reports that `ensurepip` is unavailable on Debian or Ubuntu, install `python3-venv` for the system Python and retry. If Chromium reports missing system libraries, run `python -m playwright install --with-deps --only-shell chromium` on a supported Linux distribution. [Playwright browser installation](https://playwright.dev/python/docs/browsers#install-system-dependencies)
 
 The demo exits successfully when all three checks pass. An unexpected address or storage value causes a nonzero exit.
